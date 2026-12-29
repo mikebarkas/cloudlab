@@ -1,0 +1,30 @@
+---
+
+# Runs the containers; no sudo and no password
+app_user: ifrpilot
+app_home: /home/ifrpilot
+
+# Full image names: Podman does not assume Docker Hub
+drupal_image: docker.io/mikebarkas/ifrpilot-drupal
+drupal_image_tag: "0.1.0"
+mariadb_image: docker.io/library/mariadb
+mariadb_image_tag: "11.8"
+cloudflared_image: docker.io/cloudflare/cloudflared
+cloudflared_image_tag: "2026.12.2"
+
+drupal_memory: 1g
+mariadb_memory: 1g
+cloudflared_memory: 256m
+
+db_name: ifrpilot
+db_user: ifrpilot
+
+# Set to true only after the Cloudflare Access application exists.
+# Setting it back to false stops and removes the tunnel.
+tunnel_enabled: false
+
+backup_dir: "{{ app_home }}/backups"
+backup_keep_days: 14
+backup_time: "03:15"
+
+# The secrets are required and not committed: see secrets.example.yml

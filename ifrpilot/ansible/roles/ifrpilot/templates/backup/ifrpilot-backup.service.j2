@@ -1,0 +1,8 @@
+# Managed by Ansible
+[Unit]
+Description=Back up the ifrpilot database and uploads
+After=mariadb.service
+
+[Service]
+Type=oneshot
+ExecStart={{ app_home }}/.local/bin/ifrpilot-backup

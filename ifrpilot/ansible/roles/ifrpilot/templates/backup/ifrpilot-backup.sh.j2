@@ -1,0 +1,25 @@
+#!/bin/bash
+# Managed by Ansible
+# Dumps the database and the uploads, then deletes old backups
+set -euo pipefail
+umask 077
+
+cd "{{ backup_dir }}"
+stamp=$(date +%Y-%m-%d-%H%M%S)
+db="db-$stamp.sql.gz"
+uploads="uploads-$stamp.tar.gz"
+
+# Files get their final names only when both are complete
+trap 'rm -f -- "$db.part" "$uploads.part"' EXIT
+
+podman exec mariadb sh -c \
+  'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" exec mariadb-dump --user=root --single-transaction "$MARIADB_DATABASE"' \
+  | gzip > "$db.part"
+podman volume export ifrpilot-uploads | gzip > "$uploads.part"
+
+mv -- "$db.part" "$db"
+mv -- "$uploads.part" "$uploads"
+
+# Reached only after a good backup, so failures never delete the last ones
+find . -maxdepth 1 -type f \( -name 'db-*.sql.gz' -o -name 'uploads-*.tar.gz' \) \
+  -mtime +{{ backup_keep_days - 1 }} -delete

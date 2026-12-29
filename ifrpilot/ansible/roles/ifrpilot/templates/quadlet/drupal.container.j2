@@ -1,0 +1,30 @@
+# Managed by Ansible
+[Unit]
+Description=Drupal for ifrpilot
+Wants=mariadb.service
+After=mariadb.service
+
+[Container]
+Image={{ drupal_image }}:{{ drupal_image_tag }}
+ContainerName=drupal
+# No published ports: Drupal trusts the proxy headers of whatever connects to it,
+# so only cloudflared may reach it
+Network=backend.network
+Network=frontend.network
+Volume=uploads.volume:/var/www/drupal/web/sites/default/files
+Environment=DRUPAL_DB_HOST=mariadb
+Environment=DRUPAL_DB_NAME={{ db_name }}
+Environment=DRUPAL_DB_USER={{ db_user }}
+Secret=db_password,type=env,target=DRUPAL_DB_PASSWORD
+Secret=hash_salt,type=env,target=DRUPAL_HASH_SALT
+Secret=drupal_host,type=env,target=DRUPAL_HOST
+NoNewPrivileges=true
+PodmanArgs=--memory={{ drupal_memory }}
+
+[Service]
+Restart=always
+RestartSec=10
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target
