@@ -1,0 +1,8 @@
+---
+
+# The real address is ansible_host in secrets.yml, so it is not committed
+ifrpilot:
+  hosts:
+    ifrpilot-server:
+  vars:
+    ansible_python_interpreter: /usr/bin/python3

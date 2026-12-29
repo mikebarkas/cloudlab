@@ -1,0 +1,23 @@
+# Managed by Ansible
+[Unit]
+Description=Cloudflare Tunnel for ifrpilot
+Wants=drupal.service
+After=drupal.service
+
+[Container]
+Image={{ cloudflared_image }}:{{ cloudflared_image_tag }}
+ContainerName=cloudflared
+# The route (hostname to http://drupal:80) is set in Cloudflare
+Exec=tunnel run
+Network=frontend.network
+Secret=tunnel_token,type=env,target=TUNNEL_TOKEN
+NoNewPrivileges=true
+PodmanArgs=--memory={{ cloudflared_memory }}
+
+[Service]
+Restart=always
+RestartSec=10
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target

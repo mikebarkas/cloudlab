@@ -1,0 +1,32 @@
+# Managed by Ansible
+[Unit]
+Description=MariaDB for ifrpilot
+
+[Container]
+Image={{ mariadb_image }}:{{ mariadb_image_tag }}
+ContainerName=mariadb
+Network=backend.network
+Volume=db.volume:/var/lib/mysql
+Environment=MARIADB_DATABASE={{ db_name }}
+Environment=MARIADB_USER={{ db_user }}
+Secret=db_password,type=env,target=MARIADB_PASSWORD
+Secret=db_root_password,type=env,target=MARIADB_ROOT_PASSWORD
+# The service counts as started only when this passes, so Drupal waits for it
+HealthCmd=healthcheck.sh --connect --innodb_initialized
+HealthInterval=10s
+HealthTimeout=5s
+HealthRetries=5
+HealthStartPeriod=60s
+Notify=healthy
+NoNewPrivileges=true
+# Podman 5.4 has no Memory= key
+PodmanArgs=--memory={{ mariadb_memory }}
+
+[Service]
+Restart=always
+# Longer than systemd's default of 0.1s, which gives up after five quick failures
+RestartSec=10
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target

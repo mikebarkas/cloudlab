@@ -1,0 +1,203 @@
+- name: Check required variables
+  ansible.builtin.assert:
+    that:
+      - db_password is defined
+      - db_password is match('^[A-Za-z0-9]{16,}$')
+      - db_root_password is defined
+      - db_root_password is match('^[A-Za-z0-9]{16,}$')
+      - hash_salt is defined
+      - hash_salt | length >= 32
+      - drupal_host is defined
+      - drupal_host is match('^[a-z0-9.-]+$')
+      - not (tunnel_enabled | bool) or (tunnel_token | default('') | length > 0)
+    fail_msg: "Fill in secrets.yml (see secrets.example.yml) and pass it with -e @secrets.yml"
+    quiet: true
+
+# Other services on this server use Podman, so it is checked, never installed
+- name: Get the Podman version
+  ansible.builtin.command: podman --version
+  register: podman_version
+  changed_when: false
+  check_mode: false
+
+- name: Check the Podman version
+  ansible.builtin.assert:
+    that:
+      - podman_version.stdout.split()[-1] is version('5.0', '>=')
+    fail_msg: "Needs Podman 5 or newer, found: {{ podman_version.stdout }}"
+    quiet: true
+
+# useradd also gives the user the subuid and subgid ranges rootless Podman needs
+- name: User that runs the containers
+  ansible.builtin.user:
+    name: "{{ app_user }}"
+    home: "{{ app_home }}"
+    shell: /bin/bash
+  register: app_account
+
+# Without lingering, the user's services start at login and stop at logout
+- name: Start the user's services at boot
+  ansible.builtin.command:
+    cmd: loginctl enable-linger {{ app_user }}
+    creates: /var/lib/systemd/linger/{{ app_user }}
+
+- name: Wait for the user's systemd
+  ansible.builtin.wait_for:
+    path: /run/user/{{ app_account.uid }}/bus
+    timeout: 30
+
+- name: Environment for the user's Podman and systemd
+  ansible.builtin.set_fact:
+    user_env:
+      XDG_RUNTIME_DIR: /run/user/{{ app_account.uid }}
+
+- name: Rootless containers
+  become_user: "{{ app_user }}"
+  environment: "{{ user_env }}"
+  block:
+    - name: Directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: '0700'
+      loop:
+        - "{{ app_home }}/.config/containers/systemd"
+        - "{{ app_home }}/.config/systemd/user"
+        - "{{ app_home }}/.local/bin"
+        - "{{ backup_dir }}"
+
+    - name: Podman secrets
+      containers.podman.podman_secret:
+        name: "{{ item.name }}"
+        data: "{{ item.data }}"
+      loop:
+        - { name: db_password, data: "{{ db_password }}" }
+        - { name: db_root_password, data: "{{ db_root_password }}" }
+        - { name: hash_salt, data: "{{ hash_salt }}" }
+        - { name: drupal_host, data: "{{ drupal_host }}" }
+      no_log: true
+      notify:
+        - restart mariadb
+        - restart drupal
+
+    # Pulled here so that a slow download cannot time out a service start
+    - name: Images
+      containers.podman.podman_image:
+        name: "{{ item }}"
+      loop:
+        - "{{ mariadb_image }}:{{ mariadb_image_tag }}"
+        - "{{ drupal_image }}:{{ drupal_image_tag }}"
+
+    - name: Networks and volumes
+      ansible.builtin.template:
+        src: quadlet/{{ item }}.j2
+        dest: "{{ app_home }}/.config/containers/systemd/{{ item }}"
+        mode: '0644'
+      loop:
+        - backend.network
+        - frontend.network
+        - db.volume
+        - uploads.volume
+
+    - name: MariaDB container
+      ansible.builtin.template:
+        src: quadlet/mariadb.container.j2
+        dest: "{{ app_home }}/.config/containers/systemd/mariadb.container"
+        mode: '0644'
+      notify: restart mariadb
+
+    - name: Drupal container
+      ansible.builtin.template:
+        src: quadlet/drupal.container.j2
+        dest: "{{ app_home }}/.config/containers/systemd/drupal.container"
+        mode: '0644'
+      notify: restart drupal
+
+    - name: Backup script
+      ansible.builtin.template:
+        src: backup/ifrpilot-backup.sh.j2
+        dest: "{{ app_home }}/.local/bin/ifrpilot-backup"
+        mode: '0700'
+
+    - name: Backup service and timer
+      ansible.builtin.template:
+        src: backup/{{ item }}.j2
+        dest: "{{ app_home }}/.config/systemd/user/{{ item }}"
+        mode: '0644'
+      loop:
+        - ifrpilot-backup.service
+        - ifrpilot-backup.timer
+
+    # Quadlet generates the services from the files above on every reload.
+    # They start at boot through [Install]; generated units cannot be enabled.
+    - name: Start MariaDB and Drupal
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        scope: user
+        state: started
+        daemon_reload: true
+      loop:
+        - mariadb.service
+        - drupal.service
+
+    - name: Start the backup timer
+      ansible.builtin.systemd_service:
+        name: ifrpilot-backup.timer
+        scope: user
+        state: started
+        enabled: true
+
+- name: Cloudflare Tunnel
+  become_user: "{{ app_user }}"
+  environment: "{{ user_env }}"
+  when: tunnel_enabled | bool
+  block:
+    - name: Tunnel token secret
+      containers.podman.podman_secret:
+        name: tunnel_token
+        data: "{{ tunnel_token }}"
+      no_log: true
+      notify: restart cloudflared
+
+    - name: Tunnel image
+      containers.podman.podman_image:
+        name: "{{ cloudflared_image }}:{{ cloudflared_image_tag }}"
+
+    - name: Tunnel container
+      ansible.builtin.template:
+        src: quadlet/cloudflared.container.j2
+        dest: "{{ app_home }}/.config/containers/systemd/cloudflared.container"
+        mode: '0644'
+      notify: restart cloudflared
+
+    - name: Start the tunnel
+      ansible.builtin.systemd_service:
+        name: cloudflared.service
+        scope: user
+        state: started
+        daemon_reload: true
+
+- name: No Cloudflare Tunnel
+  become_user: "{{ app_user }}"
+  environment: "{{ user_env }}"
+  when: not (tunnel_enabled | bool)
+  block:
+    - name: Remove the tunnel container file
+      ansible.builtin.file:
+        path: "{{ app_home }}/.config/containers/systemd/cloudflared.container"
+        state: absent
+      register: tunnel_file
+
+    # Before the reload: afterwards systemd no longer knows the service
+    - name: Stop the tunnel
+      ansible.builtin.systemd_service:
+        name: cloudflared.service
+        scope: user
+        state: stopped
+      when: tunnel_file is changed
+
+    - name: Forget the tunnel service
+      ansible.builtin.systemd_service:
+        scope: user
+        daemon_reload: true
+      when: tunnel_file is changed

@@ -15,6 +15,7 @@ AWS is my primary platform. The Jenkins project runs on Linode. `autocorp/web/te
 | Project | Description | Tools | Status |
 |---|---|---|---|
 | [AutoCorp](autocorp/) | Go API, Python web app, and Postgres running in Docker Compose on one EC2 instance, behind Caddy with automatic TLS. DNS records in Cloudflare. Moved here from `auto-corp-infra` with its full history. | Terraform, Ansible, Docker Compose, Caddy, Cloudflare, GitHub Actions | Active |
+| [ifrpilot Drupal](ifrpilot/) | Private Drupal and MariaDB on a homelab server, reachable only through a Cloudflare Tunnel with Access | Ansible, Podman Quadlet, systemd, Cloudflare | In progress |
 | [Jenkins](infra/jenkins/) | Jenkins controller behind an Nginx reverse proxy on a Linux server | Terraform, Ansible, Linode | Complete |
 
 ## AutoCorp on AWS

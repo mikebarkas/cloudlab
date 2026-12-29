@@ -1,0 +1,27 @@
+# Handlers run in this order. A restart recreates the container, so it picks up
+# a new image, new settings and new secrets.
+
+- name: restart mariadb
+  become_user: "{{ app_user }}"
+  environment: "{{ user_env }}"
+  ansible.builtin.systemd_service:
+    name: mariadb.service
+    scope: user
+    state: restarted
+
+- name: restart drupal
+  become_user: "{{ app_user }}"
+  environment: "{{ user_env }}"
+  ansible.builtin.systemd_service:
+    name: drupal.service
+    scope: user
+    state: restarted
+
+- name: restart cloudflared
+  become_user: "{{ app_user }}"
+  environment: "{{ user_env }}"
+  ansible.builtin.systemd_service:
+    name: cloudflared.service
+    scope: user
+    state: restarted
+  when: tunnel_enabled | bool

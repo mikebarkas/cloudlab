@@ -1,0 +1,10 @@
+---
+# ifrpilot playbook: private Drupal on rootless Podman
+
+- hosts: ifrpilot
+  become: true
+  roles:
+    - ifrpilot
+
+  vars_files:
+    - roles/ifrpilot/vars/ifrpilot.yml
